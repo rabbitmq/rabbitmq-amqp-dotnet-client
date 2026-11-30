@@ -407,7 +407,7 @@ namespace RabbitMQ.AMQP.Client
 
             return new Dictionary<string, object>
             {
-["x-opt-delivery-time"] = when.ToUnixTimeMilliseconds() + (when > DateTimeOffset.FromUnixTimeMilliseconds(when.ToUnixTimeMilliseconds()) ? 1 : 0),
+                ["x-opt-delivery-time"] = when.ToUnixTimeMilliseconds() + (when > DateTimeOffset.FromUnixTimeMilliseconds(when.ToUnixTimeMilliseconds()) ? 1 : 0),
                 ["x-opt-deferral-token"] = deferralToken
             };
         }
