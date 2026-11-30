@@ -165,6 +165,50 @@ namespace RabbitMQ.AMQP.Client
         void DelayedRetry(TimeSpan delay, bool deliveryFailed = false);
 
         /// <summary>
+        /// <para>
+        ///   Requeue the message for redelivery after <paramref name="delay"/>, and park it under a deferral token.
+        ///   (AMQP 1.0 <c>modified{delivery-failed = false, undeliverable-here = false}</c> outcome).
+        /// </para>
+        /// <para>
+        ///   The <c>x-opt-delivery-time</c> annotation is set to <c>now + delay</c> and the
+        ///   <c>x-opt-deferral-token</c> annotation is set to <paramref name="deferralToken"/>.
+        ///   The token is honoured only because a delivery time is also set, so the delay must be positive.
+        ///   The message becomes available at its delivery time even if the token is never claimed.
+        ///   The token is readable on the redelivered message through its <c>x-opt-deferral-token</c> annotation.
+        /// </para>
+        /// <para>Only quorum queues support deferral tokens. Requires RabbitMQ 4.4 or later.</para>
+        /// <para>This is an experimental API, subject to change.</para>
+        /// </summary>
+        /// <param name="deferralToken">The token the message is parked under, not empty, at most 256 UTF-8 bytes.</param>
+        /// <param name="delay">Delivery delay from now, must be greater than zero.</param>
+        /// <exception cref="ArgumentException"><paramref name="deferralToken"/> is null, empty or longer than 256 UTF-8 bytes.</exception>
+        /// <exception cref="ArgumentOutOfRangeException"><paramref name="delay"/> is not greater than zero.</exception>
+        /// <exception cref="NotSupportedException">The broker is older than RabbitMQ 4.4.</exception>
+        /// <remarks>Invalid arguments throw before the message is settled, so it can still be settled afterwards.</remarks>
+        void Defer(string deferralToken, TimeSpan delay);
+
+        /// <summary>
+        /// <para>
+        ///   Requeue the message for redelivery at <paramref name="deliveryTime"/>, and park it under a deferral token.
+        ///   (AMQP 1.0 <c>modified{delivery-failed = false, undeliverable-here = false}</c> outcome).
+        /// </para>
+        /// <para>
+        ///   The <c>x-opt-delivery-time</c> annotation is set to <paramref name="deliveryTime"/> (Unix milliseconds) and the
+        ///   <c>x-opt-deferral-token</c> annotation is set to <paramref name="deferralToken"/>.
+        ///   The token is honoured only if the delivery time is in the future.
+        /// </para>
+        /// <para>Only quorum queues support deferral tokens. Requires RabbitMQ 4.4 or later.</para>
+        /// <para>This is an experimental API, subject to change.</para>
+        /// </summary>
+        /// <param name="deferralToken">The token the message is parked under, not empty, at most 256 UTF-8 bytes.</param>
+        /// <param name="deliveryTime">Absolute delivery time, must be in the future.</param>
+        /// <exception cref="ArgumentException"><paramref name="deferralToken"/> is null, empty or longer than 256 UTF-8 bytes.</exception>
+        /// <exception cref="ArgumentOutOfRangeException"><paramref name="deliveryTime"/> is not in the future.</exception>
+        /// <exception cref="NotSupportedException">The broker is older than RabbitMQ 4.4.</exception>
+        /// <remarks>Invalid arguments throw before the message is settled, so it can still be settled afterwards.</remarks>
+        void Defer(string deferralToken, DateTimeOffset deliveryTime);
+
+        /// <summary>
         /// Create a batch context to accumulate message contexts and settle them at once.
         /// The message context the batch context is created from is <b>not</b> added to the batch
         /// context.

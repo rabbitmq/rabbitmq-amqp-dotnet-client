@@ -16,10 +16,12 @@ namespace RabbitMQ.AMQP.Client.Impl
         private readonly Message _message;
         private readonly UnsettledMessageCounter _unsettledMessageCounter;
         private readonly IMetricsReporter? _metricsReporter;
+        private readonly bool _deferralSupported;
 
         public DeliveryContext(IReceiverLink link, Message message, UnsettledMessageCounter unsettledMessageCounter,
-            IMetricsReporter? metricsReporter)
+            IMetricsReporter? metricsReporter, bool deferralSupported = false)
         {
+            _deferralSupported = deferralSupported;
             _link = link;
             _message = message;
             _unsettledMessageCounter = unsettledMessageCounter;
@@ -153,6 +155,16 @@ namespace RabbitMQ.AMQP.Client.Impl
             long deliveryTimeMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() + (long)delay.TotalMilliseconds;
             Dictionary<string, object> annotations = new() { ["x-opt-delivery-time"] = deliveryTimeMs };
             Requeue(annotations, deliveryFailed);
+        }
+
+        public void Defer(string deferralToken, TimeSpan delay)
+        {
+            Requeue(Utils.BuildDeferralAnnotations(_deferralSupported, deferralToken, delay, null));
+        }
+
+        public void Defer(string deferralToken, DateTimeOffset deliveryTime)
+        {
+            Requeue(Utils.BuildDeferralAnnotations(_deferralSupported, deferralToken, null, deliveryTime));
         }
 
         public IBatchContext Batch()
@@ -305,6 +317,50 @@ namespace RabbitMQ.AMQP.Client.Impl
             }
         }
 
+        ///<summary>
+        /// Defer all messages in the batch context under the same deferral token, with the same delay.
+        /// Contexts are cleared after the operation.
+        ///</summary>
+        public void Defer(string deferralToken, TimeSpan delay)
+        {
+            _semaphore.Wait();
+            try
+            {
+                foreach (var context in _contexts)
+                {
+                    context.Defer(deferralToken, delay);
+                }
+
+                _contexts.Clear();
+            }
+            finally
+            {
+                _semaphore.Release();
+            }
+        }
+
+        ///<summary>
+        /// Defer all messages in the batch context under the same deferral token, at the same delivery time.
+        /// Contexts are cleared after the operation.
+        ///</summary>
+        public void Defer(string deferralToken, DateTimeOffset deliveryTime)
+        {
+            _semaphore.Wait();
+            try
+            {
+                foreach (var context in _contexts)
+                {
+                    context.Defer(deferralToken, deliveryTime);
+                }
+
+                _contexts.Clear();
+            }
+            finally
+            {
+                _semaphore.Release();
+            }
+        }
+
         public IBatchContext Batch() => this;
 
         ///<summary>
@@ -357,6 +413,17 @@ namespace RabbitMQ.AMQP.Client.Impl
         public void DelayedRetry(TimeSpan delay, bool deliveryFailed = false)
         {
             throw new InvalidOperationException("Cannot delayed-retry a pre-settled delivery context.");
+        }
+
+        // Defer is not allowed on a pre-settled delivery context, as the message has already been settled by the broker.
+        public void Defer(string deferralToken, TimeSpan delay)
+        {
+            throw new InvalidOperationException("Cannot defer a pre-settled delivery context.");
+        }
+
+        public void Defer(string deferralToken, DateTimeOffset deliveryTime)
+        {
+            throw new InvalidOperationException("Cannot defer a pre-settled delivery context.");
         }
 
         // Batch is not allowed on a pre-settled delivery context, as the message has already been settled by the broker.
@@ -412,6 +479,10 @@ namespace RabbitMQ.AMQP.Client.Impl
         public void Requeue(Dictionary<string, object> annotations, bool deliveryFailed = false) => throw new InvalidOperationException("Cannot requeue a timed out delivery context. Only Accept is valid value");
 
         public void DelayedRetry(TimeSpan delay, bool deliveryFailed = false) => throw new InvalidOperationException("Cannot delayed-retry a timed out delivery context. Only Accept is valid value");
+
+        public void Defer(string deferralToken, TimeSpan delay) => throw new InvalidOperationException("Cannot defer a timed out delivery context. Only Accept is valid value");
+
+        public void Defer(string deferralToken, DateTimeOffset deliveryTime) => throw new InvalidOperationException("Cannot defer a timed out delivery context. Only Accept is valid value");
 
         public IBatchContext Batch() => throw new InvalidOperationException("Cannot create a batch context from a timed out delivery context.");
     }
