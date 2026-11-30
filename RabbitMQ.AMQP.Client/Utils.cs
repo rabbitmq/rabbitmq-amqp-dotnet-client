@@ -357,6 +357,61 @@ namespace RabbitMQ.AMQP.Client
             }
         }
 
+        internal const int MaxDeferralTokenBytes = 256;
+
+        /// <summary>
+        /// Validates the arguments of <c>IContext.Defer</c> and builds the modified-outcome annotations.
+        /// Throws before anything is settled.
+        /// </summary>
+        internal static Dictionary<string, object> BuildDeferralAnnotations(
+            bool deferralSupported, string deferralToken, TimeSpan? delay, DateTimeOffset? deliveryTime)
+        {
+            if (!deferralSupported)
+            {
+                throw new NotSupportedException(
+                    "Deferral tokens (x-opt-deferral-token) are not supported by this broker. " +
+                    "They require RabbitMQ 4.4 or later.");
+            }
+
+            if (string.IsNullOrEmpty(deferralToken))
+            {
+                throw new ArgumentException("The deferral token must not be null or empty.", nameof(deferralToken));
+            }
+
+            if (Encoding.UTF8.GetByteCount(deferralToken) > MaxDeferralTokenBytes)
+            {
+                throw new ArgumentException(
+                    $"The deferral token must be at most {MaxDeferralTokenBytes} UTF-8 bytes.", nameof(deferralToken));
+            }
+
+            DateTimeOffset now = DateTimeOffset.UtcNow;
+            DateTimeOffset when;
+            if (delay.HasValue)
+            {
+                if (delay.Value <= TimeSpan.Zero)
+                {
+                    throw new ArgumentOutOfRangeException(nameof(delay), "The delay must be greater than zero.");
+                }
+
+                when = now.Add(delay.Value);
+            }
+            else
+            {
+                when = deliveryTime!.Value;
+                if (when <= now)
+                {
+                    throw new ArgumentOutOfRangeException(nameof(deliveryTime),
+                        "The delivery time must be in the future.");
+                }
+            }
+
+            return new Dictionary<string, object>
+            {
+                ["x-opt-delivery-time"] = when.ToUnixTimeMilliseconds() + (when > DateTimeOffset.FromUnixTimeMilliseconds(when.ToUnixTimeMilliseconds()) ? 1 : 0),
+                ["x-opt-deferral-token"] = deferralToken
+            };
+        }
+
         internal static void ValidateMessageAnnotationKey(string key)
         {
             if (!key.StartsWith("x-"))

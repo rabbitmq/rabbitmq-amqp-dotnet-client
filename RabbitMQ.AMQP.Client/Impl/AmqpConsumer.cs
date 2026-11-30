@@ -293,7 +293,7 @@ namespace RabbitMQ.AMQP.Client.Impl
                     {
                         ConsumerSettleStrategy.PreSettled => new PreSettledDeliveryContext(),
                         _ => new DeliveryContext(_receiverLink, nativeMessage, _unsettledMessageCounter,
-                            _metricsReporter)
+                            _metricsReporter, _amqpConnection._featureFlags.IsDeferralTokenSupported)
                     };
 
                     if (_configuration.SettleStrategy != ConsumerSettleStrategy.PreSettled)

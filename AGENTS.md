@@ -65,6 +65,7 @@ Example code demonstrating library usage:
 - `Presettled`
 - `QQDelayedRetry` / `QQDelayedRetryContext` (quorum queue delayed retry, RabbitMQ 4.3+)
 - `QQDeliveryAfter` (delayed messages via `IMessage.DeliveryAfter`)
+- `QQDefer` (`IContext.Defer` with a deferral token, RabbitMQ 4.4+)
 - `QQSingleActiveNotification`
 - `RejectionReason` (RabbitMQ 4.3+)
 - `ReliableClient`

@@ -54,6 +54,12 @@ namespace RabbitMQ.AMQP.Client
         /// </summary>
         public bool IsStreamInitialOffsetSupported { get; internal set; } = false;
 
+        /// <summary>
+        /// Check if deferral tokens (<c>x-opt-deferral-token</c>, <see cref="IContext.Defer(string, System.TimeSpan)"/>) are supported.
+        /// Available in RabbitMQ 4.4 and later, on quorum queues.
+        /// </summary>
+        public bool IsDeferralTokenSupported { get; internal set; } = false;
+
         public void Validate()
         {
             if (!IsBrokerCompatible)

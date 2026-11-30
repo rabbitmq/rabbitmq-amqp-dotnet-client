@@ -981,3 +981,10 @@ RabbitMQ.AMQP.Client.Impl.AmqpStreamSpecification.InitialOffset(long initialOffs
 const RabbitMQ.AMQP.Client.Consts.MaxStreamInitialOffset = 4611686018427387903 -> long
 RabbitMQ.AMQP.Client.IConsumerBuilder.Priority(int priority) -> RabbitMQ.AMQP.Client.IConsumerBuilder!
 RabbitMQ.AMQP.Client.Impl.AmqpConsumerBuilder.Priority(int priority) -> RabbitMQ.AMQP.Client.IConsumerBuilder!
+RabbitMQ.AMQP.Client.IContext.Defer(string! deferralToken, System.DateTimeOffset deliveryTime) -> void
+RabbitMQ.AMQP.Client.IContext.Defer(string! deferralToken, System.TimeSpan delay) -> void
+RabbitMQ.AMQP.Client.FeatureFlags.IsDeferralTokenSupported.get -> bool
+RabbitMQ.AMQP.Client.Impl.BatchDeliveryContext.Defer(string! deferralToken, System.DateTimeOffset deliveryTime) -> void
+RabbitMQ.AMQP.Client.Impl.BatchDeliveryContext.Defer(string! deferralToken, System.TimeSpan delay) -> void
+RabbitMQ.AMQP.Client.Impl.PreSettledDeliveryContext.Defer(string! deferralToken, System.DateTimeOffset deliveryTime) -> void
+RabbitMQ.AMQP.Client.Impl.PreSettledDeliveryContext.Defer(string! deferralToken, System.TimeSpan delay) -> void

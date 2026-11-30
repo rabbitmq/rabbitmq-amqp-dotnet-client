@@ -9,6 +9,7 @@ All notable changes to this project will be documented in this file.
 
 ### Enhancements
 - Add `IMessage.DeliveryAfter(TimeSpan)` to publish delayed messages on quorum queues (sets the `x-opt-delivery-time` annotation). See [#193](https://github.com/rabbitmq/rabbitmq-amqp-dotnet-client/issues/193)
+- Add `IContext.Defer(string deferralToken, TimeSpan delay)` and `IContext.Defer(string deferralToken, DateTimeOffset deliveryTime)` to requeue a message with a deferral token (`x-opt-deferral-token`) and a delivery time. Requires RabbitMQ 4.4+ and quorum queues; arguments are validated (token not empty and at most 256 UTF-8 bytes, delay/time in the future) and `NotSupportedException` is thrown on older brokers. Adds `FeatureFlags.IsDeferralTokenSupported`. Experimental API
 
 ## [[1.5.0](https://github.com/rabbitmq/rabbitmq-amqp-dotnet-client/releases/tag/v1.5.0)]
 
