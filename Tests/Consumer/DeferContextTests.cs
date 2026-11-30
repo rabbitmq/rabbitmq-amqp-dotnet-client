@@ -85,7 +85,8 @@ public class DeferContextTests
         Assert.NotNull(link.Annotations);
         Assert.Equal("my-token", link.Annotations![new Symbol("x-opt-deferral-token")]);
         long deliveryTime = (long)link.Annotations[new Symbol("x-opt-delivery-time")];
-        Assert.InRange(deliveryTime, before + 30_000, after + 30_000);
+        // the timestamp is rounded up to the next millisecond, so allow +1
+        Assert.InRange(deliveryTime, before + 30_000, after + 30_000 + 1);
     }
 
     [Fact]
@@ -97,8 +98,27 @@ public class DeferContextTests
         ctx.Defer("my-token", when);
 
         Assert.Equal(1, link.Modified);
-        Assert.Equal(when.ToUnixTimeMilliseconds(), (long)link.Annotations![new Symbol("x-opt-delivery-time")]);
+        // rounded up to the next millisecond when `when` has sub-millisecond precision
+        long expected = when.ToUnixTimeMilliseconds() + (when.UtcTicks % TimeSpan.TicksPerMillisecond != 0 ? 1 : 0);
+        Assert.Equal(expected, (long)link.Annotations![new Symbol("x-opt-delivery-time")]);
         Assert.Equal("my-token", link.Annotations[new Symbol("x-opt-deferral-token")]);
+    }
+
+    [Fact]
+    public void DeferShouldNeverSendADeliveryTimeNotAfterNow()
+    {
+        // sub-millisecond delay: truncation would send the current millisecond
+        (DeliveryContext ctx, FakeReceiverLink link) = Create();
+        long before = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        ctx.Defer("t", TimeSpan.FromTicks(1));
+        Assert.True((long)link.Annotations![new Symbol("x-opt-delivery-time")] > before);
+
+        // absolute time a fraction of a millisecond ahead of a whole millisecond boundary
+        (DeliveryContext ctx2, FakeReceiverLink link2) = Create();
+        DateTimeOffset when = DateTimeOffset.FromUnixTimeMilliseconds(
+            DateTimeOffset.UtcNow.AddMinutes(1).ToUnixTimeMilliseconds()).AddTicks(1);
+        ctx2.Defer("t", when);
+        Assert.Equal(when.ToUnixTimeMilliseconds() + 1, (long)link2.Annotations![new Symbol("x-opt-delivery-time")]);
     }
 
     [Fact]
