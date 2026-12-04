@@ -21,7 +21,7 @@ function run_docker_compose
 
 readonly rabbitmq_image="${RABBITMQ_IMAGE:-rabbitmq:4.4-management}"
 
-if [[ ! -v GITHUB_ACTIONS ]]
+if [[ -z "${GITHUB_ACTIONS+x}" ]]
 then
     GITHUB_ACTIONS='false'
 fi
