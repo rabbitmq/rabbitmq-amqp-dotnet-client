@@ -32,7 +32,10 @@ jobs:
       with:
         dotnet-version: 10.x
 
+    # Run outside the repo root so global.json (pinned to SDK 8) does not apply;
+    # the latest docfx requires the .NET 10 SDK.
     - run: dotnet tool update -g docfx
+      working-directory: ${{ runner.temp }}
     - run: docfx docfx.json
 
     - name: Upload artifact
