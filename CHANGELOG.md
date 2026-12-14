@@ -4,12 +4,18 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
-### Fix
-- Fix `AmqpPublisher.PublishAsync` completing its result task twice when a publish races a link detach. It could throw from `PublishAsync` or close the whole connection with `amqp:internal-error`. See [#191](https://github.com/rabbitmq/rabbitmq-amqp-dotnet-client/issues/191)
+## [[1.6.0](https://github.com/rabbitmq/rabbitmq-amqp-dotnet-client/releases/tag/v1.6.0)]
+
+## 1.6.0 - 2026-14-12
+- [Release 1.6.0](https://github.com/rabbitmq/rabbitmq-amqp-dotnet-client/releases/tag/v1.6.0)
 
 ### Enhancements
-- Add `IMessage.DeliveryAfter(TimeSpan)` to publish delayed messages on quorum queues (sets the `x-opt-delivery-time` annotation). See [#193](https://github.com/rabbitmq/rabbitmq-amqp-dotnet-client/issues/193)
-- Add `IContext.Defer(string deferralToken, TimeSpan delay)` and `IContext.Defer(string deferralToken, DateTimeOffset deliveryTime)` to requeue a message with a deferral token (`x-opt-deferral-token`) and a delivery time. Requires RabbitMQ 4.4+ and quorum queues; arguments are validated (token not empty and at most 256 UTF-8 bytes, delay/time in the future) and `NotSupportedException` is thrown on older brokers. Adds `FeatureFlags.IsDeferralTokenSupported`. Experimental API
+- Add `IMessage.DeliveryAfter(TimeSpan)` to publish delayed messages on quorum queues (sets the `x-opt-delivery-time` annotation) by @Gsantomaggio in [#195](https://github.com/rabbitmq/rabbitmq-amqp-dotnet-client/pull/195). See [#193](https://github.com/rabbitmq/rabbitmq-amqp-dotnet-client/issues/193)
+- Add `IContext.Defer(string deferralToken, TimeSpan delay)` and `IContext.Defer(string deferralToken, DateTimeOffset deliveryTime)` to requeue a message with a deferral token (`x-opt-deferral-token`) and a delivery time. Requires RabbitMQ 4.4+ and quorum queues; arguments are validated (token not empty and at most 256 UTF-8 bytes, delay/time in the future) and `NotSupportedException` is thrown on older brokers. Adds `FeatureFlags.IsDeferralTokenSupported`. Experimental API by @Gsantomaggio in [#197](https://github.com/rabbitmq/rabbitmq-amqp-dotnet-client/pull/197)
+
+### Fix
+- Fix `AmqpPublisher.PublishAsync` completing its result task twice when a publish races a link detach. It could throw from `PublishAsync` or close the whole connection with `amqp:internal-error` by @Gsantomaggio in [#196](https://github.com/rabbitmq/rabbitmq-amqp-dotnet-client/pull/196). See [#191](https://github.com/rabbitmq/rabbitmq-amqp-dotnet-client/issues/191)
+- Fix CI setup scripts for bash 3.2 compatibility by @Gsantomaggio in [#198](https://github.com/rabbitmq/rabbitmq-amqp-dotnet-client/pull/198)
 
 ## [[1.5.0](https://github.com/rabbitmq/rabbitmq-amqp-dotnet-client/releases/tag/v1.5.0)]
 
