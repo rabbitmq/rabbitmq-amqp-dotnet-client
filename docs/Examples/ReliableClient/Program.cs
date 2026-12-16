@@ -11,8 +11,18 @@
 // - It provides connection recovery and publisher confirms.
 // - It provides tracing and metrics capabilities.
 // RabbitMQ AMQP 1.0 info: https://www.rabbitmq.com/docs/amqp
-// RabbitMQ AMQP 1.0 .NET Example - High Availability Client. The example creates provides a guide-line
-// to deal with high availability scenarios by monitoring connection and link states
+// RabbitMQ AMQP 1.0 .NET Example - High Availability Client. The example provides a guide-line
+// to deal with high availability scenarios by monitoring connection and link states.
+// It runs several scenarios in parallel, over the same connection, to verify that every feature
+// survives a TCP connection restart (for example, by closing the connection from the management UI,
+// with `rabbitmqctl close_all_connections`, or by restarting the broker):
+//  - quorum queue (durable)
+//  - classic exclusive queue
+//  - classic auto-delete queue
+//  - classic exclusive + auto-delete queue
+//  - RPC with direct reply-to (requester/responder)
+// Topology recovery is enabled, so the queues are re-declared after the connection is re-established.
+// Press CTRL-C to stop: the queues are deleted and the connection is closed.
 // Full path example: https://github.com/rabbitmq/rabbitmq-amqp-dotnet-client/tree/main/docs/Examples/ReliableClient
 
 using System.Globalization;
@@ -24,124 +34,278 @@ using TraceLevel = Amqp.TraceLevel;
 Trace.TraceLevel = TraceLevel.Information;
 Trace.TraceListener = (l, f, a) => ConsoleEx.WriteTrace(l, f, a);
 
-long messagesReceived = 0;
-long messagesConfirmed = 0;
-long notMessagesConfirmed = 0;
-long messagesFailed = 0;
-
-const int totalMessagesToSend = 2_000_000;
-
-Task printStats = Task.Run(() =>
+using CancellationTokenSource cts = new();
+Console.CancelKeyPress += (_, e) =>
 {
-    while (true)
-    {
-        ConsoleEx.WriteStats(
-            $"[(Confirmed: {Interlocked.Read(ref messagesConfirmed)}, " +
-            $"Failed: {Interlocked.Read(ref messagesFailed)}, UnConfirmed: {Interlocked.Read(ref notMessagesConfirmed)} )] " +
-            $"[(Received: {Interlocked.Read(ref messagesReceived)})] " +
-            $"(Un/Confirmed+Failed : {messagesConfirmed + messagesFailed + notMessagesConfirmed} ) ");
-        Thread.Sleep(1000);
-    }
-});
+    e.Cancel = true;
+    cts.Cancel();
+};
+CancellationToken token = cts.Token;
+
+// Delay between two messages of the same scenario. Increase it to reduce the load.
+TimeSpan publishDelay = TimeSpan.FromMilliseconds(5);
 
 Trace.WriteLine(TraceLevel.Information, "Starting");
 const string containerId = "HA-Client-Connection";
 
-ConnectionSettings defaultSettings = ConnectionSettingsBuilder.Create().ContainerId(containerId)
+// Topology recovery is needed by the exclusive and auto-delete queues:
+// they are deleted by the broker when the connection is closed.
+RecoveryConfiguration recoveryConfiguration = new();
+recoveryConfiguration.Topology(true);
+
+ConnectionSettings settings = ConnectionSettingsBuilder.Create()
+    .ContainerId(containerId)
+    .RecoveryConfiguration(recoveryConfiguration)
     .Build();
 
-IEnvironment environment = AmqpEnvironment.Create(defaultSettings);
-
+IEnvironment environment = AmqpEnvironment.Create(settings);
 IConnection connection = await environment.CreateConnectionAsync();
-
 connection.ChangeState += (sender, fromState, toState, e) =>
     ConsoleEx.WriteLifecycle("Connection", fromState, toState);
-
 Trace.WriteLine(TraceLevel.Information, "Connected");
 
 IManagement management = connection.Management();
-const string queueName = "ha-amqp10-client-test";
-IQueueSpecification queueSpec = management.Queue(queueName).Type(QueueType.QUORUM);
 
-await queueSpec.DeleteAsync();
-await queueSpec.DeclareAsync();
+List<QueueScenario> queueScenarios =
+[
+    new("quorum", management.Queue("ha-amqp10-quorum").Type(QueueType.QUORUM)),
+    new("exclusive", management.Queue("ha-amqp10-exclusive").Type(QueueType.CLASSIC).Exclusive(true)),
+    new("auto-delete", management.Queue("ha-amqp10-auto-delete").Type(QueueType.CLASSIC).AutoDelete(true)),
+    new("exclusive+auto-delete",
+        management.Queue("ha-amqp10-exclusive-auto-delete").Type(QueueType.CLASSIC).Exclusive(true).AutoDelete(true)),
+];
 
-IPublisher publisher = await connection.PublisherBuilder().Queue(queueName).BuildAsync();
-
-ManualResetEvent pausePublishing = new(true);
-publisher.ChangeState += (sender, fromState, toState, e) =>
+foreach (QueueScenario s in queueScenarios)
 {
-    ConsoleEx.WriteLifecycle("Publisher", fromState, toState);
-
-    if (toState == State.Open)
-    {
-        pausePublishing.Set();
-    }
-    else
-    {
-        pausePublishing.Reset();
-    }
-};
-
-IConsumer consumer = await connection.ConsumerBuilder().Queue(queueName).InitialCredits(100)
-    .MessageHandler((context, message) =>
-        {
-            Interlocked.Increment(ref messagesReceived);
-            context.Accept();
-            return Task.CompletedTask;
-        }
-    ).BuildAndStartAsync();
-
-consumer.ChangeState += (sender, fromState, toState, e) =>
-    ConsoleEx.WriteLifecycle("Consumer", fromState, toState);
-
-for (int i = 0; i < totalMessagesToSend; i++)
-{
-    try
-    {
-        // TODO
-        // Use a cancellation token for a timeout and for
-        // CTRL-C handling
-        pausePublishing.WaitOne(TimeSpan.FromMinutes(1));
-        var message = new AmqpMessage($"Hello World_{i}");
-        PublishResult pr = await publisher.PublishAsync(message);
-        if (pr.Outcome.State == OutcomeState.Accepted)
-        {
-            Interlocked.Increment(ref messagesConfirmed);
-        }
-        else
-        {
-            Interlocked.Increment(ref notMessagesConfirmed);
-        }
-    }
-    catch (Exception e)
-    {
-        Trace.WriteLine(TraceLevel.Error, $"Failed to publish message, {e.Message}");
-        Interlocked.Increment(ref messagesFailed);
-        await Task.Delay(500);
-    }
-    finally
-    {
-    }
+    await s.StartAsync(connection);
 }
 
-Trace.WriteLine(TraceLevel.Information, "Queue Created");
-ConsoleEx.WritePrompt("Press any key to delete the queue and close the connection.");
-Console.ReadKey();
+RpcScenario rpc = new("rpc-direct-reply-to", management.Queue("ha-amqp10-rpc-requests").Type(QueueType.QUORUM));
+await rpc.StartAsync(connection);
 
-await publisher.CloseAsync();
-publisher.Dispose();
+List<Scenario> all = [.. queueScenarios, rpc];
 
-await consumer.CloseAsync();
-consumer.Dispose();
+Task stats = Task.Run(async () =>
+{
+    while (!token.IsCancellationRequested)
+    {
+        foreach (Scenario s in all)
+        {
+            ConsoleEx.WriteStats(s.ToString());
+        }
 
-await queueSpec.DeleteAsync();
+        try
+        {
+            await Task.Delay(TimeSpan.FromSeconds(1), token);
+        }
+        catch (OperationCanceledException)
+        {
+        }
+    }
+});
+
+Trace.WriteLine(TraceLevel.Information, "Running. Restart the TCP connection to test recovery. CTRL-C to stop.");
+
+await Task.WhenAll(all.Select(s => s.RunAsync(publishDelay, token)));
+await stats;
+
+ConsoleEx.WritePrompt("Stopping: deleting the queues and closing the connection.");
+foreach (Scenario s in all)
+{
+    await s.StopAsync();
+}
 
 await connection.CloseAsync();
 connection.Dispose();
-
-printStats.Dispose();
+await environment.CloseAsync();
 Trace.WriteLine(TraceLevel.Information, "Closed");
+
+file abstract class Scenario(string name)
+{
+    protected long Sent;
+    protected long Confirmed;
+    protected long NotConfirmed;
+    protected long Failed;
+    protected long Received;
+
+    public string Name { get; } = name;
+
+    public abstract Task StartAsync(IConnection connection);
+    public abstract Task RunAsync(TimeSpan delay, CancellationToken token);
+    public abstract Task StopAsync();
+
+    public override string ToString() =>
+        $"[{Name,-22}] Sent: {Interlocked.Read(ref Sent)}, Confirmed: {Interlocked.Read(ref Confirmed)}, " +
+        $"NotConfirmed: {Interlocked.Read(ref NotConfirmed)}, Failed: {Interlocked.Read(ref Failed)}, " +
+        $"Received: {Interlocked.Read(ref Received)}";
+
+    protected static async Task TryAsync(Func<Task> action)
+    {
+        try
+        {
+            await action();
+        }
+        catch (Exception e)
+        {
+            Trace.WriteLine(TraceLevel.Warning, $"Cleanup error: {e.Message}");
+        }
+    }
+}
+
+// Publisher + consumer on a queue with a specific configuration.
+file sealed class QueueScenario(string name, IQueueSpecification queue) : Scenario(name)
+{
+    private readonly ManualResetEventSlim _canPublish = new(true);
+    private IPublisher? _publisher;
+    private IConsumer? _consumer;
+
+    public override async Task StartAsync(IConnection connection)
+    {
+        await queue.DeleteAsync();
+        await queue.DeclareAsync();
+
+        _publisher = await connection.PublisherBuilder().Queue(queue.QueueName).BuildAsync();
+        _publisher.ChangeState += (sender, fromState, toState, e) =>
+        {
+            ConsoleEx.WriteLifecycle($"{Name} Publisher", fromState, toState);
+            if (toState == State.Open)
+            {
+                _canPublish.Set();
+            }
+            else
+            {
+                _canPublish.Reset();
+            }
+        };
+
+        _consumer = await connection.ConsumerBuilder().Queue(queue.QueueName).InitialCredits(100)
+            .MessageHandler((context, message) =>
+            {
+                Interlocked.Increment(ref Received);
+                context.Accept();
+                return Task.CompletedTask;
+            }).BuildAndStartAsync();
+        _consumer.ChangeState += (sender, fromState, toState, e) =>
+            ConsoleEx.WriteLifecycle($"{Name} Consumer", fromState, toState);
+    }
+
+    public override async Task RunAsync(TimeSpan delay, CancellationToken token)
+    {
+        for (long i = 0; !token.IsCancellationRequested; i++)
+        {
+            try
+            {
+                // wait for the publisher to be open again after a reconnection
+                _canPublish.Wait(TimeSpan.FromMinutes(1), token);
+                Interlocked.Increment(ref Sent);
+                PublishResult pr = await _publisher!.PublishAsync(new AmqpMessage($"Hello World_{i}"));
+                Interlocked.Increment(ref pr.Outcome.State == OutcomeState.Accepted ? ref Confirmed : ref NotConfirmed);
+                await Task.Delay(delay, token);
+            }
+            catch (OperationCanceledException)
+            {
+                break;
+            }
+            catch (Exception e)
+            {
+                Trace.WriteLine(TraceLevel.Error, $"[{Name}] Failed to publish message, {e.Message}");
+                Interlocked.Increment(ref Failed);
+                await Task.Delay(500, CancellationToken.None);
+            }
+        }
+    }
+
+    public override async Task StopAsync()
+    {
+        if (_publisher is not null)
+        {
+            await TryAsync(_publisher.CloseAsync);
+            _publisher.Dispose();
+        }
+
+        if (_consumer is not null)
+        {
+            await TryAsync(_consumer.CloseAsync);
+            _consumer.Dispose();
+        }
+
+        await TryAsync(queue.DeleteAsync);
+    }
+}
+
+// Requester/Responder. The requester uses direct reply-to when the broker supports it:
+// the reply consumer must be re-attached after the connection is restarted.
+file sealed class RpcScenario(string name, IQueueSpecification requestQueue) : Scenario(name)
+{
+    private IRequester? _requester;
+    private IResponder? _responder;
+
+    public override async Task StartAsync(IConnection connection)
+    {
+        await requestQueue.DeleteAsync();
+        await requestQueue.DeclareAsync();
+
+        _responder = await connection.ResponderBuilder().RequestQueue(requestQueue.QueueName)
+            .Handler((context, request) =>
+            {
+                Interlocked.Increment(ref Received);
+                return Task.FromResult(context.Message($"pong_{request.BodyAsString()}"));
+            }).BuildAsync();
+        _responder.ChangeState += (sender, fromState, toState, e) =>
+            ConsoleEx.WriteLifecycle($"{Name} Responder", fromState, toState);
+
+        _requester = await connection.RequesterBuilder().RequestAddress().Queue(requestQueue.QueueName)
+            .Requester().Timeout(TimeSpan.FromSeconds(5)).BuildAsync();
+        _requester.ChangeState += (sender, fromState, toState, e) =>
+            ConsoleEx.WriteLifecycle($"{Name} Requester", fromState, toState);
+
+        Trace.WriteLine(TraceLevel.Information, $"[{Name}] reply-to queue: {_requester.GetReplyToQueue()}");
+    }
+
+    public override async Task RunAsync(TimeSpan delay, CancellationToken token)
+    {
+        for (long i = 0; !token.IsCancellationRequested; i++)
+        {
+            try
+            {
+                Interlocked.Increment(ref Sent);
+                IMessage reply = await _requester!.PublishAsync(new AmqpMessage($"ping_{i}"), token);
+                // a reply means the whole request/reply round trip worked
+                Interlocked.Increment(ref reply.BodyAsString().StartsWith("pong_", StringComparison.Ordinal)
+                    ? ref Confirmed
+                    : ref NotConfirmed);
+                await Task.Delay(delay, token);
+            }
+            catch (OperationCanceledException)
+            {
+                break;
+            }
+            catch (Exception e)
+            {
+                Trace.WriteLine(TraceLevel.Error, $"[{Name}] Request failed, {e.Message}");
+                Interlocked.Increment(ref Failed);
+                await Task.Delay(500, CancellationToken.None);
+            }
+        }
+    }
+
+    public override async Task StopAsync()
+    {
+        if (_requester is not null)
+        {
+            await TryAsync(_requester.CloseAsync);
+            _requester.Dispose();
+        }
+
+        if (_responder is not null)
+        {
+            await TryAsync(_responder.CloseAsync);
+            _responder.Dispose();
+        }
+
+        await TryAsync(requestQueue.DeleteAsync);
+    }
+}
 
 file static class ConsoleEx
 {
