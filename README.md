@@ -29,35 +29,11 @@
 
 ## 🚀 Quick Start
 
+Client is distributed via [nuget](https://www.nuget.org/packages/RabbitMQ.AMQP.Client/)
 ```bash
 dotnet add package RabbitMQ.AMQP.Client
 ```
 
-```csharp
-using RabbitMQ.AMQP.Client;
-using RabbitMQ.AMQP.Client.Impl;
-
-IEnvironment environment = AmqpEnvironment.Create(ConnectionSettingsBuilder.Create().Build());
-IConnection connection = await environment.CreateConnectionAsync();
-
-IManagement management = connection.Management();
-await management.Queue("my-queue").Type(QueueType.QUORUM).DeclareAsync();
-
-IPublisher publisher = await connection.PublisherBuilder().Queue("my-queue").BuildAsync();
-await publisher.PublishAsync(new AmqpMessage("Hello, AMQP 1.0!"));
-
-IConsumer consumer = await connection.ConsumerBuilder()
-    .Queue("my-queue")
-    .MessageHandler((context, message) =>
-    {
-        Console.WriteLine($"Received: {message.BodyAsString()}");
-        context.Accept();
-        return Task.CompletedTask;
-    })
-    .BuildAndStartAsync();
-
-await environment.CloseAsync();
-```
 
 See the [Getting Started](./docs/Examples/GettingStarted) example for a complete, runnable version.
 
