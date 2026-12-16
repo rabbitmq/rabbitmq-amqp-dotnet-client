@@ -122,11 +122,11 @@ Trace.WriteLine(TraceLevel.Information, "Closed");
 
 file abstract class Scenario(string name)
 {
-    protected long Sent;
-    protected long Confirmed;
-    protected long NotConfirmed;
-    protected long Failed;
-    protected long Received;
+    protected long _sent;
+    protected long _confirmed;
+    protected long _notConfirmed;
+    protected long _failed;
+    protected long _received;
 
     public string Name { get; } = name;
 
@@ -135,9 +135,9 @@ file abstract class Scenario(string name)
     public abstract Task StopAsync();
 
     public override string ToString() =>
-        $"[{Name,-22}] Sent: {Interlocked.Read(ref Sent)}, Confirmed: {Interlocked.Read(ref Confirmed)}, " +
-        $"NotConfirmed: {Interlocked.Read(ref NotConfirmed)}, Failed: {Interlocked.Read(ref Failed)}, " +
-        $"Received: {Interlocked.Read(ref Received)}";
+        $"[{Name,-22}] Sent: {Interlocked.Read(ref _sent)}, Confirmed: {Interlocked.Read(ref _confirmed)}, " +
+        $"NotConfirmed: {Interlocked.Read(ref _notConfirmed)}, Failed: {Interlocked.Read(ref _failed)}, " +
+        $"Received: {Interlocked.Read(ref _received)}";
 
     protected static async Task TryAsync(Func<Task> action)
     {
@@ -181,7 +181,7 @@ file sealed class QueueScenario(string name, IQueueSpecification queue) : Scenar
         _consumer = await connection.ConsumerBuilder().Queue(queue.QueueName).InitialCredits(100)
             .MessageHandler((context, message) =>
             {
-                Interlocked.Increment(ref Received);
+                Interlocked.Increment(ref _received);
                 context.Accept();
                 return Task.CompletedTask;
             }).BuildAndStartAsync();
@@ -197,9 +197,9 @@ file sealed class QueueScenario(string name, IQueueSpecification queue) : Scenar
             {
                 // wait for the publisher to be open again after a reconnection
                 _canPublish.Wait(TimeSpan.FromMinutes(1), token);
-                Interlocked.Increment(ref Sent);
+                Interlocked.Increment(ref _sent);
                 PublishResult pr = await _publisher!.PublishAsync(new AmqpMessage($"Hello World_{i}"));
-                Interlocked.Increment(ref pr.Outcome.State == OutcomeState.Accepted ? ref Confirmed : ref NotConfirmed);
+                Interlocked.Increment(ref pr.Outcome.State == OutcomeState.Accepted ? ref _confirmed : ref _notConfirmed);
                 await Task.Delay(delay, token);
             }
             catch (OperationCanceledException)
@@ -209,7 +209,7 @@ file sealed class QueueScenario(string name, IQueueSpecification queue) : Scenar
             catch (Exception e)
             {
                 Trace.WriteLine(TraceLevel.Error, $"[{Name}] Failed to publish message, {e.Message}");
-                Interlocked.Increment(ref Failed);
+                Interlocked.Increment(ref _failed);
                 await Task.Delay(500, CancellationToken.None);
             }
         }
@@ -248,7 +248,7 @@ file sealed class RpcScenario(string name, IQueueSpecification requestQueue) : S
         _responder = await connection.ResponderBuilder().RequestQueue(requestQueue.QueueName)
             .Handler((context, request) =>
             {
-                Interlocked.Increment(ref Received);
+                Interlocked.Increment(ref _received);
                 return Task.FromResult(context.Message($"pong_{request.BodyAsString()}"));
             }).BuildAsync();
         _responder.ChangeState += (sender, fromState, toState, e) =>
@@ -268,12 +268,12 @@ file sealed class RpcScenario(string name, IQueueSpecification requestQueue) : S
         {
             try
             {
-                Interlocked.Increment(ref Sent);
+                Interlocked.Increment(ref _sent);
                 IMessage reply = await _requester!.PublishAsync(new AmqpMessage($"ping_{i}"), token);
                 // a reply means the whole request/reply round trip worked
                 Interlocked.Increment(ref reply.BodyAsString().StartsWith("pong_", StringComparison.Ordinal)
-                    ? ref Confirmed
-                    : ref NotConfirmed);
+                    ? ref _confirmed
+                    : ref _notConfirmed);
                 await Task.Delay(delay, token);
             }
             catch (OperationCanceledException)
@@ -283,7 +283,7 @@ file sealed class RpcScenario(string name, IQueueSpecification requestQueue) : S
             catch (Exception e)
             {
                 Trace.WriteLine(TraceLevel.Error, $"[{Name}] Request failed, {e.Message}");
-                Interlocked.Increment(ref Failed);
+                Interlocked.Increment(ref _failed);
                 await Task.Delay(500, CancellationToken.None);
             }
         }
